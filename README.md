@@ -55,6 +55,8 @@ Shorty separates the user interface, application logic, caching, and persistent 
  Background Analytics
 ```
 
+---
+
 ### How it works
 
 When a user creates a link, Shorty validates and stores the URL with either a **custom alias** or a generated **Base62 short code**.
@@ -115,13 +117,7 @@ npm run dev
 
 FastAPI's interactive API documentation is also available when running the backend locally at `/docs`.
 
----
 
-## 📸 Preview
-
-<!-- Add screenshots or a GIF demonstrating the application here -->
-
-*Screenshots of the URL shortener and analytics dashboard coming soon.*
 
 ---
 
