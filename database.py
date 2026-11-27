@@ -6,7 +6,8 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 Base = declarative_base()
 
-DATABASE_URL = os.environ.get("SHORTY_DATABASE_URL") or f"sqlite:///{Path('shortner.db').resolve()}"
+BASE_DIR = Path(__file__).resolve().parent
+DATABASE_URL = os.environ.get("SHORTY_DATABASE_URL") or f"sqlite:///{BASE_DIR / 'shortner.db'}"
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False, "timeout": 10} if DATABASE_URL.startswith("sqlite") else {},
