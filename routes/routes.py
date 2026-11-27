@@ -201,7 +201,8 @@ def record_analytics(link_id: int, ip: str, user_agent_string: str) -> None:
                 geo_key = redis_key("geo", str(address))
                 with GEO_CACHE_LOCK:
                     country = r.get(geo_key) or ""
-                    if not country:
+                if not country:
+                    try:
                         with requests.get(
                             f"https://ip-api.com/json/{address}?fields=status,country",
                             timeout=(1, 2),
@@ -215,7 +216,11 @@ def record_analytics(link_id: int, ip: str, user_agent_string: str) -> None:
                                     value = data.get("country")
                                     if data.get("status") == "success" and isinstance(value, str):
                                         country = value[:100]
-                        if country:
+                    except Exception:
+                        country = ""
+                if country:
+                    with GEO_CACHE_LOCK:
+                        if not r.get(geo_key):
                             try:
                                 r.setex(geo_key, min(ANALYTICS_TTL, 86400), country)
                             except Exception:
