@@ -161,6 +161,19 @@ def test_oversized_request_body_is_rejected(client):
     assert response.status_code == 413
 
 
+def test_duplicate_content_length_is_rejected(client):
+    response = client.post(
+        "/shorten-link",
+        content=b'{"original_link":"https://example.com"}',
+        headers=[
+            ("Content-Type", "application/json"),
+            ("Content-Length", "30"),
+            ("Content-Length", "100000"),
+        ],
+    )
+    assert response.status_code == 413
+
+
 def test_concurrent_alias_creation_has_one_winner(client):
     import concurrent.futures
 

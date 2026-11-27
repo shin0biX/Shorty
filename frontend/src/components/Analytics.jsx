@@ -130,6 +130,12 @@ export default function Analytics() {
           </fieldset>
         </form>
 
+        {!data && !isLoading && !error && (
+          <div className="border-t-2 p-5 sm:p-6" style={{ borderColor: 'var(--border)' }}>
+            <p className="font-mono text-xs uppercase tracking-widest opacity-40">// no data yet — enter a short code above</p>
+          </div>
+        )}
+
         {data && (
           <div className="border-t-2 p-5 sm:p-6 space-y-6" aria-live="polite">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 font-mono text-xs opacity-60">

@@ -15,6 +15,23 @@ const inputBase = {
   fontFamily: 'var(--font-mono)',
 };
 
+const RECENT_KEY = 'shorty:recent';
+const RECENT_MAX = 5;
+
+function loadRecent() {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(items) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(items.slice(0, RECENT_MAX))); } catch { /* ignore */ }
+}
+
 export default function UrlShortener() {
   const [url, setUrl] = useState('');
   const [alias, setAlias] = useState('');
@@ -24,6 +41,7 @@ export default function UrlShortener() {
   const [shortUrl, setShortUrl] = useState(null);
   const [isCopied, setIsCopied] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [recent, setRecent] = useState(loadRecent);
   const requestRef = useRef(null);
   const copyTimerRef = useRef(null);
   const shortUrlRef = useRef(null);
@@ -74,6 +92,11 @@ export default function UrlShortener() {
       setUrl('');
       setAlias('');
       setPassword('');
+      setRecent((prev) => {
+        const next = [data.short_url, ...prev.filter((x) => x !== data.short_url)].slice(0, RECENT_MAX);
+        saveRecent(next);
+        return next;
+      });
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err.message);
@@ -216,6 +239,28 @@ export default function UrlShortener() {
             </button>
           </fieldset>
         </form>
+
+        {recent.length > 0 && (
+          <div className="border-t-2 p-5 sm:p-6" style={{ borderColor: 'var(--border)' }}>
+            <p className="font-mono text-xs uppercase tracking-widest opacity-60 mb-3">// recent (this browser)</p>
+            <ul className="space-y-2">
+              {recent.map((item) => (
+                <li key={item} className="flex items-center justify-between gap-3 font-mono text-xs sm:text-sm">
+                  <a href={item} target="_blank" rel="noopener noreferrer" className="truncate hover:underline" style={{ color: 'var(--accent)' }}>{item}</a>
+                  <button
+                    type="button"
+                    onClick={() => { navigator.clipboard?.writeText(item).catch(() => {}); }}
+                    className="shrink-0 px-2 py-1 border opacity-60 hover:opacity-100 transition-opacity"
+                    style={{ borderColor: 'var(--border)' }}
+                    aria-label={`Copy ${item}`}
+                  >
+                    copy
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {shortUrl && (
           <div className="border-t-2 p-5 sm:p-6" style={{ borderColor: 'var(--border)' }} aria-live="polite">

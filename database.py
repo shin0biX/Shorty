@@ -31,7 +31,16 @@ if DATABASE_URL.startswith("sqlite"):
 
 def run_migrations() -> None:
     """Add the canonical short-code column and normalize old rows."""
-    lock_path = Path(DATABASE_URL.split("///")[-1]).with_name("shortner.db.migration.lock") if DATABASE_URL.startswith("sqlite") else None
+    lock_path = None
+    if DATABASE_URL.startswith("sqlite"):
+        from urllib.parse import urlsplit
+
+        db_path = urlsplit(DATABASE_URL).path
+        if db_path and db_path not in ("/", "/:memory:", ":memory:"):
+            parent = Path(db_path).parent
+            if str(parent) in ("", "."):
+                parent = Path(".")
+            lock_path = parent / "shortner.db.migration.lock"
     lock_file = None
     if lock_path is not None:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
