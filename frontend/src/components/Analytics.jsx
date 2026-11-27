@@ -128,19 +128,15 @@ export default function Analytics() {
               
               <div className="bg-gray-50/80 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-700/50 rounded-2xl p-5 flex flex-col justify-center transition-colors">
                 <h3 className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wider">Destination</h3>
-                {data.protected ? (
-                  <p className="text-sm text-gray-600 dark:text-gray-300">Password protected — destination hidden.</p>
-                ) : (
-                  <a
-                    href={data.original_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex items-start text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                  >
-                    <span className="break-all line-clamp-3">{data.original_url}</span>
-                    <ArrowUpRight className="w-4 h-4 ml-1.5 shrink-0 opacity-50 group-hover:opacity-100 transition-opacity" />
-                  </a>
-                )}
+                <a
+                  href={data.original_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex items-start text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                >
+                  <span className="break-all line-clamp-3">{data.original_url}</span>
+                  <ArrowUpRight className="w-4 h-4 ml-1.5 shrink-0 opacity-50 group-hover:opacity-100 transition-opacity" />
+                </a>
               </div>
             </div>
 
