@@ -1,12 +1,3 @@
-export const RESERVED_CODES = new Set([
-  'assets', 'shorten-link', 'unlock', 'analytics', 'docs', 'redoc',
-  'openapi.json', 'favicon.svg', 'robots.txt',
-]);
-
-export function isReservedCode(value) {
-  return RESERVED_CODES.has(String(value || '').trim().toLowerCase());
-}
-
 export function isHttpUrl(value) {
   try {
     const parsed = new URL(value);
