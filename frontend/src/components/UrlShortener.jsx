@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link2, Copy, Check, AlertCircle, Loader2, Lock } from 'lucide-react';
 import { shortenUrl } from '../api';
-import { isHttpUrl } from '../utils';
+import { isHttpUrl, isReservedCode } from '../utils';
 
 const panel = {
   border: '2px solid var(--border)',
@@ -53,6 +53,10 @@ export default function UrlShortener() {
 
     if (alias.trim() && !/^[A-Za-z0-9_-]{3,64}$/.test(alias.trim())) {
       setError('Alias must be 3-64 characters using letters, numbers, hyphens, or underscores.');
+      return;
+    }
+    if (alias.trim() && isReservedCode(alias.trim())) {
+      setError('That alias is reserved. Please choose another.');
       return;
     }
 
