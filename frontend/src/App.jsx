@@ -145,10 +145,11 @@ function App() {
         <div className="w-full animate-in fade-in slide-in-from-bottom-12 duration-1000 delay-150 fill-mode-both mb-12">
           {isUnlockPage ? (
             <Unlock shortCode={unlockCode} />
-          ) : activeTab === 'shorten' ? (
-            <div role="tabpanel" id="shorten-panel" aria-labelledby="shorten-tab"><UrlShortener /></div>
           ) : (
-            <div role="tabpanel" id="analytics-panel" aria-labelledby="analytics-tab"><Analytics /></div>
+            <>
+              <div role="tabpanel" id="shorten-panel" aria-labelledby="shorten-tab" hidden={activeTab !== 'shorten'}><UrlShortener /></div>
+              <div role="tabpanel" id="analytics-panel" aria-labelledby="analytics-tab" hidden={activeTab !== 'analytics'}><Analytics /></div>
+            </>
           )}
         </div>
       </main>

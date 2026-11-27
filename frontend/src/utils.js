@@ -17,5 +17,9 @@ export function parseShortCode(value) {
       return '';
     }
   }
-  return code;
+  try {
+    return decodeURIComponent(code);
+  } catch {
+    return '';
+  }
 }

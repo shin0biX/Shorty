@@ -16,32 +16,34 @@
 }
 
 @keyframes meetly-enter {
-  from { opacity: 0; transform: translateY(1.25rem); }
+  from { opacity: 0; transform: translateY(var(--enter-y, 1.25rem)); }
   to { opacity: 1; transform: translateY(0); }
 }
-
-@keyframes meetly-shimmer {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100%); }
-}
-
-.animate-in { animation: meetly-enter 180ms ease-out both; }
-.fade-in { animation-name: meetly-enter; }
-.slide-in-from-top-2 { --enter-y: -0.5rem; }
-.slide-in-from-bottom-4 { --enter-y: 1rem; }
-.slide-in-from-bottom-8 { --enter-y: 2rem; }
-.slide-in-from-bottom-10 { --enter-y: 2.5rem; }
-.slide-in-from-bottom-12 { --enter-y: 3rem; }
 
 @keyframes shimmer {
   from { transform: translateX(-100%); }
   to { transform: translateX(100%); }
 }
 
+.animate-in {
+  animation: meetly-enter var(--enter-duration, 180ms) ease-out var(--enter-delay, 0ms) both;
+}
+.slide-in-from-top-2 { --enter-y: -0.5rem; }
+.slide-in-from-bottom-4 { --enter-y: 1rem; }
+.slide-in-from-bottom-8 { --enter-y: 2rem; }
+.slide-in-from-bottom-10 { --enter-y: 2.5rem; }
+.slide-in-from-bottom-12 { --enter-y: 3rem; }
+.duration-700 { --enter-duration: 700ms; }
+.duration-1000 { --enter-duration: 1000ms; }
+.delay-150 { --enter-delay: 150ms; }
+.fill-mode-both { animation-fill-mode: both; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }

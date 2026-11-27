@@ -23,6 +23,7 @@ export default function Unlock({ shortCode }) {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
+    const focusTarget = document.activeElement;
     setIsLoading(true);
 
     try {
@@ -33,7 +34,11 @@ export default function Unlock({ shortCode }) {
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err.message);
-      setIsLoading(false);
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+        if (focusTarget?.isConnected) focusTarget.focus();
+      }
     }
   };
 
@@ -72,7 +77,7 @@ export default function Unlock({ shortCode }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-all duration-200"
+                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-all duration-200"
                 required
               />
             </div>

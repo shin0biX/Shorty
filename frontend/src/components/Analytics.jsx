@@ -8,6 +8,7 @@ export default function Analytics() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
+  const [statusMessage, setStatusMessage] = useState('');
   const requestRef = useRef(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -26,22 +27,28 @@ export default function Analytics() {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
+    const focusTarget = document.activeElement;
     setIsLoading(true);
 
     try {
       const analyticsData = await getAnalytics(cleanCode, controller.signal);
       if (controller.signal.aborted) return;
       setData(analyticsData);
+      setStatusMessage(`Analytics loaded for ${analyticsData.short_code}: ${analyticsData.clicks} clicks.`);
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err.message);
     } finally {
-      if (!controller.signal.aborted) setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+        if (focusTarget?.isConnected) focusTarget.focus();
+      }
     }
   };
 
   return (
     <div className="w-full max-w-xl mx-auto">
+      <p className="sr-only" aria-live="polite">{statusMessage}</p>
       <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl p-8 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.2)] border border-gray-100/50 dark:border-gray-800/50 relative overflow-hidden transition-colors duration-300">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500"></div>
 
@@ -72,7 +79,7 @@ export default function Analytics() {
                 value={shortCode}
                 onChange={(e) => setShortCode(e.target.value)}
                 placeholder="e.g. alias123 or https://shorty.ujjawalcodes.site/alias123"
-                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all duration-200"
+                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all duration-200"
                 required
               />
             </div>
@@ -105,6 +112,7 @@ export default function Analytics() {
 
         {data && (
           <div className="mt-8 pt-8 border-t border-gray-100 dark:border-gray-800 animate-in fade-in slide-in-from-bottom-4 duration-500 transition-colors" aria-live="polite">
+            <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">Analytics for <strong className="font-mono">{data.short_code}</strong></p>
             
             {/* Top Stats */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
@@ -112,14 +120,14 @@ export default function Analytics() {
                 <div className="w-10 h-10 rounded-full bg-blue-100 dark:bg-blue-800/50 flex items-center justify-center mb-3">
                   <MousePointerClick className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                 </div>
-                <h4 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Total Clicks</h4>
+                <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Total Clicks</h3>
                 <p className="text-4xl font-extrabold text-gray-900 dark:text-white">
                   {data.clicks}
                 </p>
               </div>
               
               <div className="bg-gray-50/80 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-700/50 rounded-2xl p-5 flex flex-col justify-center transition-colors">
-                <h4 className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wider">Destination</h4>
+                <h3 className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wider">Destination</h3>
                 {data.protected ? (
                   <p className="text-sm text-gray-600 dark:text-gray-300">Password protected — destination hidden.</p>
                 ) : (
@@ -143,7 +151,7 @@ export default function Analytics() {
                 {/* Devices */}
                 {data.devices && Object.keys(data.devices).length > 0 && (
                   <div className="space-y-4">
-                    <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Devices</h4>
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Devices</h3>
                     <div className="space-y-3">
                       {Object.entries(data.devices).sort((a,b)=>b[1]-a[1]).map(([name, count]) => (
                         <div key={name}>
@@ -163,7 +171,7 @@ export default function Analytics() {
                 {/* Browsers */}
                 {data.browsers && Object.keys(data.browsers).length > 0 && (
                   <div className="space-y-4">
-                    <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Browsers</h4>
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Browsers</h3>
                     <div className="space-y-3">
                       {Object.entries(data.browsers).sort((a,b)=>b[1]-a[1]).map(([name, count]) => (
                         <div key={name}>
@@ -183,7 +191,7 @@ export default function Analytics() {
                 {/* OS */}
                 {data.os && Object.keys(data.os).length > 0 && (
                   <div className="space-y-4">
-                    <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Operating Systems</h4>
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Operating Systems</h3>
                     <div className="space-y-3">
                       {Object.entries(data.os).sort((a,b)=>b[1]-a[1]).map(([name, count]) => (
                         <div key={name}>
@@ -203,7 +211,7 @@ export default function Analytics() {
                 {/* Countries */}
                 {data.countries && Object.keys(data.countries).length > 0 && (
                   <div className="space-y-4">
-                    <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Countries</h4>
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Countries</h3>
                     <div className="space-y-3">
                       {Object.entries(data.countries).sort((a,b)=>b[1]-a[1]).map(([name, count]) => (
                         <div key={name}>

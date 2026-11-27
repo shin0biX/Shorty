@@ -18,5 +18,6 @@ test('parses full short URLs without confusing query values for codes', () => {
   assert.equal(parseShortCode('https://shorty.example/alias123'), 'alias123');
   assert.equal(parseShortCode('https://shorty.example/alias123/'), 'alias123');
   assert.equal(parseShortCode('https://shorty.example/alias123?redirect=/foo'), 'alias123');
+  assert.equal(parseShortCode('https://shorty.example/%61lias'), 'alias');
   assert.equal(parseShortCode('https://shorty.example/'), '');
 });

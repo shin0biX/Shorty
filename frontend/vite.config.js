@@ -10,7 +10,7 @@ export default defineConfig({
   server: {
     proxy: {
       '^/(shorten-link|analytics|unlock)(/|$)': backend,
-      '^/[A-Za-z0-9_-]{3,64}$': backend,
+      '^/[A-Za-z0-9_-]{1,64}/?(?:\\?.*)?$': backend,
     },
   },
 })

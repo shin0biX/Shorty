@@ -11,8 +11,13 @@ export default function UrlShortener() {
   const [error, setError] = useState(null);
   const [shortUrl, setShortUrl] = useState(null);
   const [isCopied, setIsCopied] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
   const requestRef = useRef(null);
   const copyTimerRef = useRef(null);
+  const shortUrlRef = useRef(null);
+  useEffect(() => {
+    shortUrlRef.current = shortUrl;
+  }, [shortUrl]);
 
   useEffect(() => () => {
     requestRef.current?.abort();
@@ -42,12 +47,14 @@ export default function UrlShortener() {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
+    const focusTarget = document.activeElement;
     setIsLoading(true);
 
     try {
       const data = await shortenUrl(url.trim(), alias, password, controller.signal);
       if (controller.signal.aborted) return;
       setShortUrl(data.short_url);
+      setStatusMessage(`Short link created: ${data.short_url}`);
       setUrl('');
       setAlias('');
       setPassword('');
@@ -55,36 +62,53 @@ export default function UrlShortener() {
       if (controller.signal.aborted) return;
       setError(err.message);
     } finally {
-      if (!controller.signal.aborted) setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+        if (focusTarget?.isConnected) focusTarget.focus();
+      }
     }
   };
 
   const copyToClipboard = async () => {
     if (!shortUrl) return;
+    const value = shortUrl;
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    let copied = false;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shortUrl);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = shortUrl;
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      }
+    } catch {
+      // Fall through to the legacy copy path.
+    }
+    if (!copied) {
+      const textarea = document.createElement('textarea');
+      try {
+        textarea.value = value;
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
         textarea.select();
-        const copied = document.execCommand('copy');
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
         textarea.remove();
-        if (!copied) throw new Error('Copy failed');
       }
-      setIsCopied(true);
+    }
+    if (shortUrlRef.current !== value) return;
+    setIsCopied(copied);
+    if (copied) {
       copyTimerRef.current = setTimeout(() => setIsCopied(false), 2000);
-    } catch {
+    } else {
       setError('Could not copy the link. Select it and copy manually.');
     }
   };
 
   return (
     <div className="w-full max-w-xl mx-auto">
+      <p className="sr-only" aria-live="polite">{statusMessage}</p>
       <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl p-8 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.2)] border border-gray-100/50 dark:border-gray-800/50 relative overflow-hidden transition-colors duration-300">
         {/* Decorative background glow */}
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-purple-500 via-fuchsia-500 to-indigo-500"></div>
@@ -116,7 +140,7 @@ export default function UrlShortener() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://example.com/very-long-url"
-                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all duration-200"
+                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all duration-200"
                 required
               />
             </div>
@@ -124,7 +148,7 @@ export default function UrlShortener() {
 
           <div className="space-y-1.5">
             <label htmlFor="alias" className="text-sm font-medium text-gray-700 dark:text-gray-300 ml-1 transition-colors duration-300">
-              Custom Alias <span className="text-gray-400 dark:text-gray-500 font-normal">(Optional)</span>
+              Custom Alias <span className="text-gray-500 dark:text-gray-400 font-normal">(Optional)</span>
             </label>
             <div className="relative flex items-center">
               <span className="absolute left-4 text-gray-400 dark:text-gray-500 font-medium select-none">
@@ -134,18 +158,17 @@ export default function UrlShortener() {
                 id="alias"
                 type="text"
                 maxLength={64}
-                pattern="[A-Za-z0-9_\-]{3,64}"
                 value={alias}
                 onChange={(e) => setAlias(e.target.value)}
                 placeholder="my-custom-name"
-                className="block w-full pl-8 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all duration-200"
+                className="block w-full pl-8 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all duration-200"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="password" className="text-sm font-medium text-gray-700 dark:text-gray-300 ml-1 transition-colors duration-300">
-              Password Protect <span className="text-gray-400 dark:text-gray-500 font-normal">(Optional)</span>
+              Password Protect <span className="text-gray-500 dark:text-gray-400 font-normal">(Optional)</span>
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -159,7 +182,7 @@ export default function UrlShortener() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Leave blank for public link"
-                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all duration-200"
+                className="block w-full pl-11 pr-4 py-3.5 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-2xl text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all duration-200"
               />
             </div>
           </div>
