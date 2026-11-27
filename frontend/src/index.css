@@ -3,42 +3,61 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-bg: #ffffff;
-  --color-fg: #0a0a0a;
-  --color-muted: #6b6b6b;
-  --color-border: #0a0a0a;
-  --color-accent: #ff4d00;
+  --color-bg: #f5f5f7;
+  --color-fg: #1d1d1f;
+  --color-muted: #6e6e73;
+  --color-border: rgba(0, 0, 0, 0.08);
+  --color-accent: #0071e3;
   --color-accent-fg: #ffffff;
-  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
   :root {
-    --bg: #ffffff;
-    --fg: #0a0a0a;
-    --muted: #6b6b6b;
-    --border: #0a0a0a;
-    --accent: #ff4d00;
+    --bg: #f5f5f7;
+    --bg-elevated: #ffffff;
+    --fg: #1d1d1f;
+    --muted: #6e6e73;
+    --border: rgba(0, 0, 0, 0.08);
+    --glass: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.4);
+    --shadow: 0 4px 24px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.10), 0 2px 8px rgba(0, 0, 0, 0.04);
+    --accent: #0071e3;
     --accent-fg: #ffffff;
+    --accent-hover: #0077ed;
   }
   .dark {
-    --bg: #0a0a0a;
-    --fg: #fafafa;
-    --muted: #9a9a9a;
-    --border: #fafafa;
-    --accent: #ff5a1f;
-    --accent-fg: #0a0a0a;
+    --bg: #000000;
+    --bg-elevated: #1c1c1e;
+    --fg: #f5f5f7;
+    --muted: #a1a1a6;
+    --border: rgba(255, 255, 255, 0.10);
+    --glass: rgba(28, 28, 30, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --shadow: 0 4px 24px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.20);
+    --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.30);
+    --accent: #0a84ff;
+    --accent-fg: #ffffff;
+    --accent-hover: #409cff;
   }
   body {
     @apply antialiased min-h-screen;
     background-color: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
-    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "kern" 1, "liga" 1;
+    letter-spacing: -0.01em;
   }
   * {
     border-color: var(--border);
+  }
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-fg);
   }
 }
 

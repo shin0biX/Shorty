@@ -1,19 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link2, Copy, Check, AlertCircle, Loader2, Lock } from 'lucide-react';
+import { Link2, Copy, Check, AlertCircle, Loader2, Lock, Sparkles } from 'lucide-react';
 import { shortenUrl } from '../api';
 import { isHttpUrl, isReservedCode } from '../utils';
-
-const panel = {
-  border: '2px solid var(--border)',
-  backgroundColor: 'var(--bg)',
-};
-
-const inputBase = {
-  backgroundColor: 'var(--bg)',
-  color: 'var(--fg)',
-  border: '2px solid var(--border)',
-  fontFamily: 'var(--font-mono)',
-};
 
 const RECENT_KEY = 'shorty:recent';
 const RECENT_MAX = 5;
@@ -31,6 +19,23 @@ function loadRecent() {
 function saveRecent(items) {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(items.slice(0, RECENT_MAX))); } catch { /* ignore */ }
 }
+
+const card = {
+  background: 'var(--glass)',
+  backdropFilter: 'blur(24px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+  border: '1px solid var(--glass-border)',
+  boxShadow: 'var(--shadow-lg)',
+  borderRadius: '24px',
+};
+
+const inputStyle = {
+  background: 'var(--bg-elevated)',
+  color: 'var(--fg)',
+  border: '1px solid var(--border)',
+  borderRadius: '12px',
+  boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
+};
 
 export default function UrlShortener() {
   const [url, setUrl] = useState('');
@@ -145,24 +150,27 @@ export default function UrlShortener() {
     }
   };
 
-  const labelCls = 'block font-mono text-xs uppercase tracking-widest mb-2 opacity-70';
-
   return (
-    <div className="w-full max-w-2xl mx-auto">
+    <div className="w-full max-w-xl mx-auto">
       <p className="sr-only" aria-live="polite">{statusMessage}</p>
-      <div style={panel}>
-        <div className="border-b-2 p-5 sm:p-6 flex items-center justify-between gap-4" style={{ borderColor: 'var(--border)' }}>
-          <div className="flex items-center gap-3">
-            <Link2 className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">SHORTEN_LINK</h2>
+      <div style={card} className="overflow-hidden">
+        {/* Header */}
+        <div className="px-6 sm:px-8 pt-7 pb-5 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--accent), #5ac8fa)', color: '#fff', boxShadow: '0 4px 12px rgba(0,113,227,0.3)' }}>
+            <Link2 className="w-5 h-5" />
           </div>
-          <span className="font-mono text-xs opacity-60 hidden sm:inline">// paste url below</span>
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">Shorten a link</h2>
+            <p className="text-sm" style={{ color: 'var(--muted)' }}>Clean, memorable links in seconds.</p>
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="px-6 sm:px-8 pb-6 space-y-5">
           <fieldset disabled={isLoading} className="space-y-5">
             <div>
-              <label htmlFor="url" className={labelCls}>Destination URL</label>
+              <label htmlFor="url" className="block text-sm font-medium mb-2" style={{ color: 'var(--fg)' }}>
+                Destination URL
+              </label>
               <input
                 id="url"
                 type="url"
@@ -170,34 +178,38 @@ export default function UrlShortener() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://example.com/very-long-url"
-                className="w-full px-4 py-3 outline-none transition-colors focus:ring-0"
-                style={inputBase}
+                className="w-full px-4 py-3.5 text-base outline-none transition-all duration-200 focus:ring-4"
+                style={{ ...inputStyle, '--tw-ring-color': 'rgba(0,113,227,0.18)' }}
                 required
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="alias" className={labelCls}>Custom Alias (opt)</label>
-                <div className="flex items-stretch">
-                  <span className="px-3 py-3 border-2 border-r-0 font-mono text-sm flex items-center" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)', opacity: 0.6 }}>/</span>
+                <label htmlFor="alias" className="block text-sm font-medium mb-2" style={{ color: 'var(--fg)' }}>
+                  Custom alias <span className="font-normal" style={{ color: 'var(--muted)' }}>(optional)</span>
+                </label>
+                <div className="flex">
+                  <span className="px-3.5 py-3.5 text-base rounded-l-xl border border-r-0 flex items-center" style={{ background: 'var(--bg)', color: 'var(--muted)', borderColor: 'var(--border)' }}>/</span>
                   <input
                     id="alias"
                     type="text"
                     maxLength={64}
                     value={alias}
                     onChange={(e) => setAlias(e.target.value)}
-                    placeholder="my-custom-name"
-                    className="w-full px-4 py-3 outline-none transition-colors focus:ring-0 border-2 border-l-0"
-                    style={inputBase}
+                    placeholder="my-name"
+                    className="w-full px-4 py-3.5 text-base outline-none transition-all duration-200 rounded-r-xl border border-l-0 focus:ring-4"
+                    style={{ ...inputStyle, borderRadius: '0 12px 12px 0', '--tw-ring-color': 'rgba(0,113,227,0.18)' }}
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="password" className={labelCls}>Password (opt)</label>
+                <label htmlFor="password" className="block text-sm font-medium mb-2" style={{ color: 'var(--fg)' }}>
+                  Password <span className="font-normal" style={{ color: 'var(--muted)' }}>(optional)</span>
+                </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-60" />
+                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--muted)' }} />
                   <input
                     id="password"
                     type="password"
@@ -205,91 +217,89 @@ export default function UrlShortener() {
                     autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="leave blank for public"
-                    className="w-full pl-10 pr-4 py-3 outline-none transition-colors focus:ring-0"
-                    style={inputBase}
+                    placeholder="Leave blank for public"
+                    className="w-full pl-10 pr-4 py-3.5 text-base outline-none transition-all duration-200 focus:ring-4"
+                    style={{ ...inputStyle, '--tw-ring-color': 'rgba(0,113,227,0.18)' }}
                   />
                 </div>
               </div>
             </div>
 
             {error && (
-              <div role="alert" className="flex items-start gap-3 p-4 font-mono text-sm border-2" style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <p>{error}</p>
+              <div role="alert" className="flex items-start gap-3 px-4 py-3.5 rounded-2xl text-sm" style={{ background: 'rgba(255,59,48,0.10)', color: '#ff3b30', border: '1px solid rgba(255,59,48,0.25)' }}>
+                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">{error}</p>
               </div>
             )}
 
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full flex items-center justify-center gap-2 py-3 px-6 font-mono text-sm uppercase tracking-widest font-bold border-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--fg)', color: 'var(--bg)' }}
-              onMouseEnter={(e) => { if (!isLoading) { e.currentTarget.style.backgroundColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent-fg)'; e.currentTarget.style.borderColor = 'var(--accent)'; } }}
-              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'var(--fg)'; e.currentTarget.style.color = 'var(--bg)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
+              className="w-full flex items-center justify-center gap-2 py-4 px-6 text-base font-semibold rounded-2xl transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98]"
+              style={{ background: 'var(--accent)', color: 'var(--accent-fg)', boxShadow: '0 4px 14px rgba(0,113,227,0.35)' }}
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Shortening...
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Shortening…
                 </>
               ) : (
-                '>> Shorten'
+                <>
+                  <Sparkles className="w-5 h-5" />
+                  Shorten URL
+                </>
               )}
             </button>
           </fieldset>
         </form>
 
+        {shortUrl && (
+          <div className="mx-6 sm:mx-8 mb-6 px-5 py-4 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-3 animate-in fade-in slide-in-from-bottom-2 duration-300"
+            style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', boxShadow: 'var(--shadow)' }} aria-live="polite">
+            <a
+              href={shortUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 text-base font-medium truncate hover:underline"
+              style={{ color: 'var(--accent)' }}
+            >
+              {shortUrl}
+            </a>
+            <button
+              type="button"
+              onClick={copyToClipboard}
+              className="shrink-0 px-4 py-2 text-sm font-medium rounded-xl transition-all duration-200 active:scale-95"
+              style={isCopied
+                ? { background: 'rgba(52,199,89,0.15)', color: '#34c759', border: '1px solid rgba(52,199,89,0.3)' }
+                : { background: 'var(--bg)', color: 'var(--fg)', border: '1px solid var(--border)' }}
+            >
+              {isCopied ? (
+                <span className="flex items-center gap-1.5"><Check className="w-4 h-4" /> Copied</span>
+              ) : (
+                <span className="flex items-center gap-1.5"><Copy className="w-4 h-4" /> Copy</span>
+              )}
+            </button>
+          </div>
+        )}
+
         {recent.length > 0 && (
-          <div className="border-t-2 p-5 sm:p-6" style={{ borderColor: 'var(--border)' }}>
-            <p className="font-mono text-xs uppercase tracking-widest opacity-60 mb-3">// recent (this browser)</p>
+          <div className="px-6 sm:px-8 pb-7">
+            <p className="text-xs font-medium uppercase tracking-wider mb-3" style={{ color: 'var(--muted)' }}>Recent (this browser)</p>
             <ul className="space-y-2">
               {recent.map((item) => (
-                <li key={item} className="flex items-center justify-between gap-3 font-mono text-xs sm:text-sm">
-                  <a href={item} target="_blank" rel="noopener noreferrer" className="truncate hover:underline" style={{ color: 'var(--accent)' }}>{item}</a>
+                <li key={item} className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl transition-colors hover:bg-black/5 dark:hover:bg-white/5" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
+                  <a href={item} target="_blank" rel="noopener noreferrer" className="truncate text-sm hover:underline" style={{ color: 'var(--accent)' }}>{item}</a>
                   <button
                     type="button"
                     onClick={() => { navigator.clipboard?.writeText(item).catch(() => {}); }}
-                    className="shrink-0 px-2 py-1 border opacity-60 hover:opacity-100 transition-opacity"
-                    style={{ borderColor: 'var(--border)' }}
-                    aria-label={`Copy ${item}`}
+                    className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg transition-colors"
+                    style={{ color: 'var(--muted)' }}
                   >
-                    copy
+                    Copy
                   </button>
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-
-        {shortUrl && (
-          <div className="border-t-2 p-5 sm:p-6" style={{ borderColor: 'var(--border)' }} aria-live="polite">
-            <p className="font-mono text-xs uppercase tracking-widest opacity-60 mb-3">// result</p>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <a
-                href={shortUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 font-mono text-sm sm:text-base break-all underline-offset-4 hover:underline"
-                style={{ color: 'var(--accent)' }}
-              >
-                {shortUrl}
-              </a>
-              <button
-                type="button"
-                onClick={copyToClipboard}
-                className="shrink-0 px-4 py-2 font-mono text-xs uppercase tracking-widest border-2 transition-colors"
-                style={isCopied
-                  ? { borderColor: 'var(--accent)', backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }
-                  : { borderColor: 'var(--border)', backgroundColor: 'transparent', color: 'var(--fg)' }}
-              >
-                {isCopied ? (
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5" /> Copied</span>
-                ) : (
-                  <span className="flex items-center gap-2"><Copy className="w-3.5 h-3.5" /> Copy</span>
-                )}
-              </button>
-            </div>
           </div>
         )}
       </div>

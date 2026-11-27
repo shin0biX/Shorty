@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { Lock, Loader2, AlertCircle } from 'lucide-react';
+import { Lock, Loader2, AlertCircle, ArrowRight } from 'lucide-react';
 import { unlockUrl } from '../api';
 import { isHttpUrl } from '../utils';
 
-const panel = {
-  border: '2px solid var(--border)',
-  backgroundColor: 'var(--bg)',
+const card = {
+  background: 'var(--glass)',
+  backdropFilter: 'blur(24px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+  border: '1px solid var(--glass-border)',
+  boxShadow: 'var(--shadow-lg)',
+  borderRadius: '24px',
 };
 
-const inputBase = {
-  backgroundColor: 'var(--bg)',
+const inputStyle = {
+  background: 'var(--bg-elevated)',
   color: 'var(--fg)',
-  border: '2px solid var(--border)',
-  fontFamily: 'var(--font-mono)',
+  border: '1px solid var(--border)',
+  borderRadius: '12px',
+  boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
 };
 
 export default function Unlock({ shortCode }) {
@@ -56,58 +61,62 @@ export default function Unlock({ shortCode }) {
 
   return (
     <div className="w-full max-w-md mx-auto">
-      <div style={panel}>
-        <div className="border-b-2 p-5 sm:p-6 flex items-center gap-3" style={{ borderColor: 'var(--border)' }}>
-          <Lock className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight">UNLOCK_LINK</h2>
+      <div style={card} className="overflow-hidden">
+        <div className="px-6 sm:px-8 pt-7 pb-5 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #ff9500, #ff3b30)', color: '#fff', boxShadow: '0 4px 12px rgba(255,59,48,0.3)' }}>
+            <Lock className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">Protected link</h2>
+            <p className="text-sm" style={{ color: 'var(--muted)' }}>This link requires a password.</p>
+          </div>
         </div>
 
-        <div className="p-5 sm:p-6">
-          <p className="font-mono text-xs opacity-60 mb-5">// password required to continue</p>
+        <form onSubmit={handleSubmit} className="px-6 sm:px-8 pb-8 space-y-5">
+          <fieldset disabled={isLoading} className="space-y-5">
+            <div>
+              <label htmlFor="password" className="block text-sm font-medium mb-2" style={{ color: 'var(--fg)' }}>Enter password</label>
+              <input
+                id="password"
+                type="password"
+                maxLength={128}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-4 py-3.5 text-base outline-none transition-all duration-200 focus:ring-4"
+                style={{ ...inputStyle, '--tw-ring-color': 'rgba(0,113,227,0.18)' }}
+                required
+              />
+            </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <fieldset disabled={isLoading} className="space-y-5">
-              <div>
-                <label htmlFor="password" className="block font-mono text-xs uppercase tracking-widest mb-2 opacity-70">Enter Password</label>
-                <input
-                  id="password"
-                  type="password"
-                  maxLength={128}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-4 py-3 outline-none transition-colors focus:ring-0"
-                  style={inputBase}
-                  required
-                />
+            {error && (
+              <div role="alert" className="flex items-start gap-3 px-4 py-3.5 rounded-2xl text-sm" style={{ background: 'rgba(255,59,48,0.10)', color: '#ff3b30', border: '1px solid rgba(255,59,48,0.25)' }}>
+                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">{error}</p>
               </div>
+            )}
 
-              {error && (
-                <div role="alert" className="flex items-start gap-3 p-4 font-mono text-sm border-2" style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <p>{error}</p>
-                </div>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full flex items-center justify-center gap-2 py-4 px-6 text-base font-semibold rounded-2xl transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98]"
+              style={{ background: 'var(--accent)', color: 'var(--accent-fg)', boxShadow: '0 4px 14px rgba(0,113,227,0.35)' }}
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Unlocking…
+                </>
+              ) : (
+                <>
+                  Unlock link
+                  <ArrowRight className="w-5 h-5" />
+                </>
               )}
-
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full flex items-center justify-center gap-2 py-3 px-6 font-mono text-sm uppercase tracking-widest font-bold border-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--fg)', color: 'var(--bg)' }}
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Unlocking...
-                  </>
-                ) : (
-                  '>> Unlock'
-                )}
-              </button>
-            </fieldset>
-          </form>
-        </div>
+            </button>
+          </fieldset>
+        </form>
       </div>
     </div>
   );
