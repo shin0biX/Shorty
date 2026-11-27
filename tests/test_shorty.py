@@ -143,6 +143,48 @@ def test_only_http_destinations_are_accepted(client):
         assert response.status_code == 422, response.text
 
 
+def test_invalid_ports_and_backslashes_are_rejected(client):
+    for destination in (
+        "https://example.com:bad",
+        "https://example.com:99999",
+        "https://example.com:0",
+        "https://example.com\\@evil.example",
+    ):
+        response = client.post("/shorten-link", json={"original_link": destination})
+        assert response.status_code == 422, (destination, response.text)
+
+
+def test_oversized_request_body_is_rejected(client):
+    response = client.post(
+        "/shorten-link",
+        content=b'{"original_link":"https://example.com","padding":"' + b'x' * 20000 + b'"}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 413
+
+
+def test_concurrent_alias_creation_has_one_winner(client):
+    import concurrent.futures
+
+    def create(index):
+        return client.post(
+            "/shorten-link",
+            json={"original_link": f"https://example.com/{index}", "alias": "racealias"},
+        ).status_code
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+        statuses = list(executor.map(create, range(6)))
+    assert statuses.count(200) == 1, statuses
+    assert statuses.count(409) == 5, statuses
+
+
+def test_redis_keys_are_namespaced(client):
+    code = create_link(client)
+    client.get(f"/{code}", follow_redirects=False)
+    keys = routes.r.keys("*")
+    assert keys and all(key.startswith("shorty:") for key in keys), keys
+
+
 def test_old_base62_spelling_does_not_resolve_aliased_link(client):
     create_link(client, alias="canonical")
     # ID 1 used to encode as B. Canonical lookup must not retain that alias.
@@ -184,4 +226,17 @@ def test_allowed_cors_origin_is_explicit(client):
         headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"},
     )
     assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_docs_are_disabled_by_default(client):
+    assert client.get("/docs").status_code == 404
+
+
+def test_security_headers_and_frontend_cache_policy(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    assert response.headers["cache-control"] == "no-cache"
 

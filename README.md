@@ -130,19 +130,26 @@ not been built, `/` returns a clear 503 response instead of crashing at import.
 | `POST /unlock/{short_code}`   | Unlock a password-protected link   |
 | `GET /analytics/{short_code}` | View analytics for a specific link |
 
-FastAPI's interactive API documentation is also available when running the backend locally at `/docs`.
+FastAPI's interactive API documentation is disabled by default. Set
+`SHORTY_ENABLE_DOCS=true` for local development to expose `/docs`, `/redoc`, and
+`/openapi.json`.
 
 ### Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SHORTY_DATABASE_URL` | `sqlite:///shortner.db` | SQLAlchemy database URL |
-| `SHORTY_REDIS_HOST` / `SHORTY_REDIS_PORT` / `SHORTY_REDIS_DB` | `localhost` / `6379` / `0` | Redis connection |
-| `SHORTY_PUBLIC_URL` | production URL | Base URL used in generated links |
+| `SHORTY_REDIS_URL` | unset | Full Redis URL, including auth/TLS |
+| `SHORTY_REDIS_HOST` / `SHORTY_REDIS_PORT` / `SHORTY_REDIS_DB` | `localhost` / `6379` / `0` | Redis connection when no URL is set |
+| `SHORTY_REDIS_PASSWORD` / `SHORTY_REDIS_SSL` | unset / `false` | Redis auth and TLS |
+| `SHORTY_REDIS_PREFIX` | `shorty` | Namespace for all Redis keys |
+| `SHORTY_PUBLIC_URL` | request base URL | Optional fixed base URL used in generated links |
 | `SHORTY_TRUSTED_PROXIES` | empty | Comma-separated proxy IPs allowed to supply `X-Forwarded-For` |
 | `SHORTY_ALLOWED_ORIGINS` | localhost + production | Explicit CORS allowlist |
 | `SHORTY_ALLOWED_HOSTS` | unset | Optional TrustedHost allowlist |
+| `SHORTY_ENABLE_DOCS` | `false` | Expose FastAPI docs/OpenAPI routes |
 | `SHORTY_MAX_LINKS` | `100000` | Global stored-link cap |
+| `SHORTY_MAX_REQUEST_BYTES` | `16384` | Maximum HTTP request body size |
 | `SHORTY_URL_CACHE_TTL` | `3600` | Short-code cache TTL in seconds |
 | `SHORTY_ANALYTICS_TTL` | `2592000` | Analytics retention TTL in seconds |
 | `VITE_API_BASE_URL` | same-origin | Optional split frontend/backend API origin |
