@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Lock, Loader2, AlertCircle } from 'lucide-react';
 import { unlockUrl } from '../api';
+import { isHttpUrl } from '../utils';
 
 export default function Unlock({ shortCode }) {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const requestRef = useRef(null);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -16,13 +20,18 @@ export default function Unlock({ shortCode }) {
       return;
     }
 
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     setIsLoading(true);
 
     try {
-      const data = await unlockUrl(shortCode, password);
-      // Redirect to the original URL
-      window.location.href = data.original_url;
+      const data = await unlockUrl(shortCode, password, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!isHttpUrl(data.original_url)) throw new Error('Invalid destination');
+      window.location.assign(data.original_url);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(err.message);
       setIsLoading(false);
     }
@@ -45,7 +54,8 @@ export default function Unlock({ shortCode }) {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit}>
+          <fieldset disabled={isLoading} className="space-y-5">
           <div className="space-y-1.5">
             <label htmlFor="password" className="text-sm font-medium text-gray-700 dark:text-gray-300 ml-1 transition-colors duration-300">
               Enter Password
@@ -57,6 +67,8 @@ export default function Unlock({ shortCode }) {
               <input
                 id="password"
                 type="password"
+                maxLength={128}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -67,7 +79,7 @@ export default function Unlock({ shortCode }) {
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 p-4 text-sm text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/50 rounded-2xl animate-in fade-in slide-in-from-top-2 duration-300">
+            <div role="alert" className="flex items-center gap-2 p-4 text-sm text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/50 rounded-2xl animate-in fade-in slide-in-from-top-2 duration-300">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <p>{error}</p>
             </div>
@@ -88,6 +100,7 @@ export default function Unlock({ shortCode }) {
               'Unlock Link'
             )}
           </button>
+          </fieldset>
         </form>
       </div>
     </div>

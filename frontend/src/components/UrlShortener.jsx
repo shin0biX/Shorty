@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Copy, Check, AlertCircle, Loader2, Link2, Lock } from 'lucide-react';
 import { shortenUrl } from '../api';
+import { isHttpUrl } from '../utils';
 
 export default function UrlShortener() {
   const [url, setUrl] = useState('');
@@ -10,48 +11,75 @@ export default function UrlShortener() {
   const [error, setError] = useState(null);
   const [shortUrl, setShortUrl] = useState(null);
   const [isCopied, setIsCopied] = useState(false);
+  const requestRef = useRef(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    requestRef.current?.abort();
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    setShortUrl(null);
     setIsCopied(false);
 
-    if (!url) {
+    if (!url.trim()) {
       setError('Please enter a valid URL');
       return;
     }
 
-    try {
-      new URL(url); // Basic validation
-    } catch {
-      setError('Please enter a valid URL (e.g., https://example.com)');
+    if (!isHttpUrl(url.trim())) {
+      setError('Please enter a valid HTTP(S) URL (e.g., https://example.com)');
       return;
     }
 
+    if (alias.trim() && !/^[A-Za-z0-9_-]{3,64}$/.test(alias.trim())) {
+      setError('Alias must be 3-64 characters using letters, numbers, hyphens, or underscores.');
+      return;
+    }
+
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     setIsLoading(true);
 
     try {
-      const data = await shortenUrl(url, alias, password);
+      const data = await shortenUrl(url.trim(), alias, password, controller.signal);
+      if (controller.signal.aborted) return;
       setShortUrl(data.short_url);
       setUrl('');
       setAlias('');
       setPassword('');
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(err.message);
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   };
 
   const copyToClipboard = async () => {
     if (!shortUrl) return;
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     try {
-      await navigator.clipboard.writeText(shortUrl);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shortUrl);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = shortUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) throw new Error('Copy failed');
+      }
       setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy', err);
+      copyTimerRef.current = setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      setError('Could not copy the link. Select it and copy manually.');
     }
   };
 
@@ -71,7 +99,8 @@ export default function UrlShortener() {
           <p className="text-gray-500 dark:text-gray-400 transition-colors duration-300">Create clean, memorable links in seconds.</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit}>
+          <fieldset disabled={isLoading} className="space-y-5">
           <div className="space-y-1.5">
             <label htmlFor="url" className="text-sm font-medium text-gray-700 dark:text-gray-300 ml-1 transition-colors duration-300">
               Destination URL
@@ -83,6 +112,7 @@ export default function UrlShortener() {
               <input
                 id="url"
                 type="url"
+                maxLength={2048}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://example.com/very-long-url"
@@ -103,6 +133,8 @@ export default function UrlShortener() {
               <input
                 id="alias"
                 type="text"
+                maxLength={64}
+                pattern="[A-Za-z0-9_\-]{3,64}"
                 value={alias}
                 onChange={(e) => setAlias(e.target.value)}
                 placeholder="my-custom-name"
@@ -122,6 +154,8 @@ export default function UrlShortener() {
               <input
                 id="password"
                 type="password"
+                maxLength={128}
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Leave blank for public link"
@@ -131,7 +165,7 @@ export default function UrlShortener() {
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 p-4 text-sm text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/50 rounded-2xl animate-in fade-in slide-in-from-top-2 duration-300">
+            <div role="alert" className="flex items-center gap-2 p-4 text-sm text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/50 rounded-2xl animate-in fade-in slide-in-from-top-2 duration-300">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <p>{error}</p>
             </div>
@@ -152,10 +186,11 @@ export default function UrlShortener() {
               'Shorten URL'
             )}
           </button>
+          </fieldset>
         </form>
 
         {shortUrl && (
-          <div className="mt-8 pt-8 border-t border-gray-100 dark:border-gray-800 animate-in fade-in slide-in-from-bottom-4 duration-500 transition-colors">
+          <div className="mt-8 pt-8 border-t border-gray-100 dark:border-gray-800 animate-in fade-in slide-in-from-bottom-4 duration-500 transition-colors" aria-live="polite">
             <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-3 ml-1">Your short link is ready</h3>
             <div className="flex items-center gap-3 p-2 pr-2.5 bg-purple-50/50 dark:bg-purple-900/20 border border-purple-100 dark:border-purple-800/30 rounded-2xl group transition-all hover:bg-purple-50/80 dark:hover:bg-purple-900/40">
               <div className="flex-1 min-w-0 pl-3">
@@ -169,6 +204,7 @@ export default function UrlShortener() {
                 </a>
               </div>
               <button
+                type="button"
                 onClick={copyToClipboard}
                 className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium transition-all duration-200 ${
                   isCopied

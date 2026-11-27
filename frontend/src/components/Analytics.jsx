@@ -1,34 +1,42 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BarChart3, AlertCircle, Loader2, Link2, MousePointerClick, ArrowUpRight } from 'lucide-react';
 import { getAnalytics } from '../api';
+import { parseShortCode } from '../utils';
 
 export default function Analytics() {
   const [shortCode, setShortCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
+  const requestRef = useRef(null);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    setData(null);
 
-    const cleanCode = shortCode.trim().split('/').pop();
+    const cleanCode = parseShortCode(shortCode);
 
     if (!cleanCode) {
       setError('Please enter a valid short code or URL');
       return;
     }
 
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     setIsLoading(true);
 
     try {
-      const analyticsData = await getAnalytics(cleanCode);
+      const analyticsData = await getAnalytics(cleanCode, controller.signal);
+      if (controller.signal.aborted) return;
       setData(analyticsData);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(err.message);
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   };
 
@@ -47,7 +55,8 @@ export default function Analytics() {
           <p className="text-gray-500 dark:text-gray-400 transition-colors duration-300">Enter your short code to view real-time clicks.</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit}>
+          <fieldset disabled={isLoading} className="space-y-5">
           <div className="space-y-1.5">
             <label htmlFor="shortCode" className="text-sm font-medium text-gray-700 dark:text-gray-300 ml-1 transition-colors duration-300">
               Short Link or Code
@@ -59,6 +68,7 @@ export default function Analytics() {
               <input
                 id="shortCode"
                 type="text"
+                maxLength={256}
                 value={shortCode}
                 onChange={(e) => setShortCode(e.target.value)}
                 placeholder="e.g. alias123 or https://shorty.ujjawalcodes.site/alias123"
@@ -69,7 +79,7 @@ export default function Analytics() {
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 p-4 text-sm text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/50 rounded-2xl animate-in fade-in slide-in-from-top-2 duration-300">
+            <div role="alert" className="flex items-center gap-2 p-4 text-sm text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/50 rounded-2xl animate-in fade-in slide-in-from-top-2 duration-300">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <p>{error}</p>
             </div>
@@ -90,10 +100,11 @@ export default function Analytics() {
               'View Analytics'
             )}
           </button>
+          </fieldset>
         </form>
 
         {data && (
-          <div className="mt-8 pt-8 border-t border-gray-100 dark:border-gray-800 animate-in fade-in slide-in-from-bottom-4 duration-500 transition-colors">
+          <div className="mt-8 pt-8 border-t border-gray-100 dark:border-gray-800 animate-in fade-in slide-in-from-bottom-4 duration-500 transition-colors" aria-live="polite">
             
             {/* Top Stats */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
@@ -109,15 +120,19 @@ export default function Analytics() {
               
               <div className="bg-gray-50/80 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-700/50 rounded-2xl p-5 flex flex-col justify-center transition-colors">
                 <h4 className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wider">Destination</h4>
-                <a 
-                  href={data.original_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group flex items-start text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                >
-                  <span className="break-all line-clamp-3">{data.original_url}</span>
-                  <ArrowUpRight className="w-4 h-4 ml-1.5 shrink-0 opacity-50 group-hover:opacity-100 transition-opacity" />
-                </a>
+                {data.protected ? (
+                  <p className="text-sm text-gray-600 dark:text-gray-300">Password protected — destination hidden.</p>
+                ) : (
+                  <a
+                    href={data.original_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex items-start text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                  >
+                    <span className="break-all line-clamp-3">{data.original_url}</span>
+                    <ArrowUpRight className="w-4 h-4 ml-1.5 shrink-0 opacity-50 group-hover:opacity-100 transition-opacity" />
+                  </a>
+                )}
               </div>
             </div>
 
@@ -134,10 +149,10 @@ export default function Analytics() {
                         <div key={name}>
                           <div className="flex justify-between text-xs mb-1">
                             <span className="font-medium text-gray-600 dark:text-gray-300">{name}</span>
-                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/data.clicks)*100)}%</span>
+                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/(data.tracked || data.clicks || 1))*100)}%</span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-gray-800 rounded-full h-2">
-                            <div className="bg-blue-500 h-2 rounded-full" style={{ width: `${(count/data.clicks)*100}%` }}></div>
+                            <div className="bg-blue-500 h-2 rounded-full" style={{ width: `${(count/(data.tracked || data.clicks || 1))*100}%` }}></div>
                           </div>
                         </div>
                       ))}
@@ -154,10 +169,10 @@ export default function Analytics() {
                         <div key={name}>
                           <div className="flex justify-between text-xs mb-1">
                             <span className="font-medium text-gray-600 dark:text-gray-300">{name}</span>
-                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/data.clicks)*100)}%</span>
+                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/(data.tracked || data.clicks || 1))*100)}%</span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-gray-800 rounded-full h-2">
-                            <div className="bg-purple-500 h-2 rounded-full" style={{ width: `${(count/data.clicks)*100}%` }}></div>
+                            <div className="bg-purple-500 h-2 rounded-full" style={{ width: `${(count/(data.tracked || data.clicks || 1))*100}%` }}></div>
                           </div>
                         </div>
                       ))}
@@ -174,10 +189,10 @@ export default function Analytics() {
                         <div key={name}>
                           <div className="flex justify-between text-xs mb-1">
                             <span className="font-medium text-gray-600 dark:text-gray-300">{name}</span>
-                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/data.clicks)*100)}%</span>
+                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/(data.tracked || data.clicks || 1))*100)}%</span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-gray-800 rounded-full h-2">
-                            <div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${(count/data.clicks)*100}%` }}></div>
+                            <div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${(count/(data.tracked || data.clicks || 1))*100}%` }}></div>
                           </div>
                         </div>
                       ))}
@@ -194,10 +209,10 @@ export default function Analytics() {
                         <div key={name}>
                           <div className="flex justify-between text-xs mb-1">
                             <span className="font-medium text-gray-600 dark:text-gray-300">{name}</span>
-                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/data.clicks)*100)}%</span>
+                            <span className="text-gray-500 dark:text-gray-400">{Math.round((count/(data.tracked || data.clicks || 1))*100)}%</span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-gray-800 rounded-full h-2">
-                            <div className="bg-fuchsia-500 h-2 rounded-full" style={{ width: `${(count/data.clicks)*100}%` }}></div>
+                            <div className="bg-fuchsia-500 h-2 rounded-full" style={{ width: `${(count/(data.tracked || data.clicks || 1))*100}%` }}></div>
                           </div>
                         </div>
                       ))}

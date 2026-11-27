@@ -4,25 +4,44 @@ import Analytics from './components/Analytics';
 import Unlock from './components/Unlock';
 import { Sun, Moon, Link2, BarChart3 } from 'lucide-react';
 
+function readTheme() {
+  try {
+    const saved = localStorage.getItem('theme');
+    if (saved) return saved === 'dark';
+  } catch {
+    // Storage can be disabled; theme still works in memory.
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState('shorten'); // 'shorten' | 'analytics'
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('theme') === 'dark' ||
-        (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    }
-    return false;
-  });
+  const [isDarkMode, setIsDarkMode] = useState(readTheme);
 
   useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
+      try { localStorage.setItem('theme', 'dark'); } catch { /* in-memory fallback */ }
     } else {
       document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
+      try { localStorage.setItem('theme', 'light'); } catch { /* in-memory fallback */ }
     }
   }, [isDarkMode]);
+
+  const isUnlockPage = window.location.pathname.startsWith('/unlock/');
+  let unlockCode = '';
+  if (isUnlockPage) {
+    try { unlockCode = decodeURIComponent(window.location.pathname.split('/')[2] || ''); } catch { unlockCode = ''; }
+  }
+
+  const handleTabKeyDown = (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 'shorten' : event.key === 'End' ? 'analytics'
+      : activeTab === 'shorten' ? 'analytics' : 'shorten';
+    setActiveTab(next);
+    document.getElementById(`${next}-tab`)?.focus();
+  };
 
   return (
     <div className="min-h-screen bg-[#fafafa] dark:bg-gray-950 selection:bg-purple-200 dark:selection:bg-purple-900/50 selection:text-purple-900 dark:selection:text-purple-100 flex flex-col relative transition-colors duration-300">
@@ -49,11 +68,12 @@ function App() {
             onClick={() => setIsDarkMode(!isDarkMode)}
             className="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-2 rounded-full hover:bg-gray-100/80 dark:hover:bg-gray-800/80"
             aria-label="Toggle Dark Mode"
+            aria-pressed={isDarkMode}
           >
             {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
           </button>
           <a
-            href="https://github.com"
+            href="https://github.com/shin0biX/Shorty"
             target="_blank"
             rel="noopener noreferrer"
             className="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-2 rounded-full hover:bg-gray-100/80 dark:hover:bg-gray-800/80"
@@ -81,10 +101,16 @@ function App() {
         </div>
 
         {/* Tab Toggle - Only show if not on unlock page */}
-        {!window.location.pathname.startsWith('/unlock/') && (
+        {!isUnlockPage && (
           <div className="mb-10 w-full max-w-xl mx-auto flex justify-center animate-in fade-in slide-in-from-bottom-10 duration-1000">
-            <div className="bg-white/50 dark:bg-gray-900/50 backdrop-blur-xl p-1.5 rounded-2xl border border-gray-200/50 dark:border-gray-800/50 inline-flex shadow-sm transition-colors duration-300">
+            <div role="tablist" aria-label="Shorty tools" onKeyDown={handleTabKeyDown} className="bg-white/50 dark:bg-gray-900/50 backdrop-blur-xl p-1.5 rounded-2xl border border-gray-200/50 dark:border-gray-800/50 inline-flex shadow-sm transition-colors duration-300">
               <button
+                type="button"
+                role="tab"
+                id="shorten-tab"
+                aria-selected={activeTab === 'shorten'}
+                aria-controls="shorten-panel"
+                tabIndex={activeTab === 'shorten' ? 0 : -1}
                 onClick={() => setActiveTab('shorten')}
                 className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 ${
                   activeTab === 'shorten'
@@ -96,6 +122,12 @@ function App() {
                 Shorten
               </button>
               <button
+                type="button"
+                role="tab"
+                id="analytics-tab"
+                aria-selected={activeTab === 'analytics'}
+                aria-controls="analytics-panel"
+                tabIndex={activeTab === 'analytics' ? 0 : -1}
                 onClick={() => setActiveTab('analytics')}
                 className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 ${
                   activeTab === 'analytics'
@@ -111,17 +143,17 @@ function App() {
         )}
 
         <div className="w-full animate-in fade-in slide-in-from-bottom-12 duration-1000 delay-150 fill-mode-both mb-12">
-          {window.location.pathname.startsWith('/unlock/') ? (
-            <Unlock shortCode={window.location.pathname.split('/')[2]} />
+          {isUnlockPage ? (
+            <Unlock shortCode={unlockCode} />
           ) : activeTab === 'shorten' ? (
-            <UrlShortener />
+            <div role="tabpanel" id="shorten-panel" aria-labelledby="shorten-tab"><UrlShortener /></div>
           ) : (
-            <Analytics />
+            <div role="tabpanel" id="analytics-panel" aria-labelledby="analytics-tab"><Analytics /></div>
           )}
         </div>
       </main>
 
-      <footer className="relative z-10 py-8 text-center text-sm text-gray-400 dark:text-gray-600 transition-colors duration-300 mt-auto">
+      <footer className="relative z-10 py-8 text-center text-sm text-gray-500 dark:text-gray-400 transition-colors duration-300 mt-auto">
         <p>© {new Date().getFullYear()} Shorty. All rights reserved.</p>
       </footer>
     </div>
