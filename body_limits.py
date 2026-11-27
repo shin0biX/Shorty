@@ -47,7 +47,8 @@ class BodySizeLimitMiddleware:
                         return
                 except ValueError:
                     pass
-                break
+                # Continue scanning remaining headers so a second Content-Length
+                # (duplicate) is detected instead of being silently ignored.
 
         total = 0
         response_started = False

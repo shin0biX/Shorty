@@ -27,7 +27,7 @@ def encode_base62(value: int) -> str:
 
 
 def decode_base62(code: str) -> int:
-    if not isinstance(code, str) or not _CODE_RE.fullmatch(code):
+    if not isinstance(code, str) or not code or len(code) > 64 or any(char not in _BASE62_MAP for char in code):
         raise ValueError("Invalid short code")
     value = 0
     for char in code:
