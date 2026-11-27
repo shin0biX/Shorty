@@ -18,7 +18,9 @@ export function parseShortCode(value) {
     }
   }
   try {
-    return decodeURIComponent(code);
+    const decoded = decodeURIComponent(code);
+    if (!/^[A-Za-z0-9_-]+$/.test(decoded)) return '';
+    return decoded;
   } catch {
     return '';
   }

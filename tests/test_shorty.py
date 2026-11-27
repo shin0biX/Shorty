@@ -37,9 +37,7 @@ def create_link(client, **payload):
 def test_protected_analytics_redacts_destination_and_preserves_password(client):
     code = create_link(client, alias="secret", password=" pass ")
     analytics = client.get(f"/analytics/{code}")
-    assert analytics.status_code == 200
-    assert analytics.json()["protected"] is True
-    assert analytics.json()["original_url"] is None
+    assert analytics.status_code == 403
 
     assert client.post(f"/unlock/{code}", json={"password": "pass"}).status_code == 401
     unlocked = client.post(f"/unlock/{code}", json={"password": " pass "})

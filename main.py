@@ -57,7 +57,7 @@ if allowed_origins:
         allow_headers=["Content-Type", "Accept"],
     )
 
-allowed_hosts = os.environ.get("SHORTY_ALLOWED_HOSTS", "").strip()
+allowed_hosts = os.environ.get("SHORTY_ALLOWED_HOSTS", "shorty.ujjawalcodes.site,localhost,127.0.0.1,testserver").strip()
 if allowed_hosts:
     app.add_middleware(
         TrustedHostMiddleware,

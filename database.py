@@ -1,8 +1,11 @@
 import os
+import fcntl
 from pathlib import Path
 
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
+
+from shorty_utils import encode_base62, generate_short_code, is_reserved_code
 
 Base = declarative_base()
 
@@ -27,43 +30,59 @@ if DATABASE_URL.startswith("sqlite"):
 
 
 def run_migrations() -> None:
-    """Add the canonical short-code column to databases created by old Shorty."""
-    inspector = inspect(engine)
-    if "links" not in inspector.get_table_names():
-        return
-    columns = {column["name"] for column in inspector.get_columns("links")}
-    if "short_code" not in columns:
+    """Add the canonical short-code column and normalize old rows."""
+    lock_path = Path(DATABASE_URL.split("///")[-1]).with_name("shortner.db.migration.lock") if DATABASE_URL.startswith("sqlite") else None
+    lock_file = None
+    if lock_path is not None:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_file = lock_path.open("w")
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+    try:
+        inspector = inspect(engine)
+        if "links" not in inspector.get_table_names():
+            return
+        columns = {column["name"] for column in inspector.get_columns("links")}
+        if "short_code" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE links ADD COLUMN short_code VARCHAR(64)"))
+            print("migration: added links.short_code")
+        if "created_at" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE links ADD COLUMN created_at DATETIME"))
+                connection.execute(text("UPDATE links SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"))
+            print("migration: added links.created_at")
+
+        with SessionLocal() as db:
+            from models import Links
+
+            rows = db.query(Links).order_by(Links.link_id).all()
+            used: set[str] = set()
+            for row in rows:
+                if row.alias and row.alias not in used:
+                    used.add(row.alias)
+
+            for row in rows:
+                if row.alias:
+                    row.short_code = row.alias
+                    used.add(row.short_code)
+                    continue
+                candidate = row.short_code
+                if (
+                    not isinstance(candidate, str)
+                    or not candidate
+                    or candidate in used
+                    or is_reserved_code(candidate)
+                ):
+                    candidate = encode_base62(row.link_id) if row.link_id and row.link_id > 0 else generate_short_code()
+                    while candidate in used or is_reserved_code(candidate):
+                        candidate = generate_short_code()
+                row.short_code = candidate
+                used.add(candidate)
+            db.commit()
+
         with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE links ADD COLUMN short_code VARCHAR(64)"))
-        print("migration: added links.short_code")
-    if "created_at" not in columns:
-        with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE links ADD COLUMN created_at DATETIME"))
-            connection.execute(text("UPDATE links SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"))
-        print("migration: added links.created_at")
-
-    # Import lazily to avoid a models/database import cycle.
-    from models import Links
-    from shorty_utils import encode_base62, generate_short_code, is_reserved_code
-
-    with SessionLocal() as db:
-        rows = db.query(Links).order_by(Links.link_id).all()
-        used = {row.alias for row in rows if row.alias}
-        for row in rows:
-            if row.short_code:
-                used.add(row.short_code)
-                continue
-            if row.alias:
-                row.short_code = row.alias
-                used.add(row.short_code)
-                continue
-            candidate = encode_base62(row.link_id)
-            if candidate in used or is_reserved_code(candidate):
-                while candidate in used or is_reserved_code(candidate):
-                    candidate = generate_short_code()
-            row.short_code = candidate
-            used.add(candidate)
-        db.commit()
-
-    with engine.begin() as connection:
-        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_links_short_code ON links (short_code)"))
+            connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_links_short_code ON links (short_code)"))
+    finally:
+        if lock_file is not None:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
+            lock_file.close()

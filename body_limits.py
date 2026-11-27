@@ -32,8 +32,15 @@ class BodySizeLimitMiddleware:
             return
 
         content_length = scope.get("headers", [])
+        seen_content_length = False
         for name, value in content_length:
             if name.lower() == b"content-length":
+                if seen_content_length:
+                    # Duplicate length headers are ambiguous and can be used
+                    # to evade size checks behind proxies.
+                    await self._reject(scope, receive, send)
+                    return
+                seen_content_length = True
                 try:
                     if int(value) > self.max_bytes:
                         await self._reject(scope, receive, send)

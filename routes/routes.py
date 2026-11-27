@@ -70,8 +70,9 @@ if current == 1 then
 end
 return current
 """
-_memory_rate_lock = threading.Lock()
+GEO_CACHE_LOCK = threading.Lock()
 _memory_rate: dict[str, deque] = defaultdict(deque)
+_memory_rate_lock = threading.Lock()
 
 
 def get_db():
@@ -198,25 +199,27 @@ def record_analytics(link_id: int, ip: str, user_agent_string: str) -> None:
                 or address.is_multicast
             ):
                 geo_key = redis_key("geo", str(address))
-                country = r.get(geo_key) or ""
-                if not country:
-                    with requests.get(
-                        f"https://ip-api.com/json/{address}?fields=status,country",
-                        timeout=(1, 2),
-                        stream=True,
-                    ) as response:
-                        if response.status_code == 200:
-                            content = response.raw.read(65537, decode_content=True)
-                            if len(content) <= 65536:
-                                data = json.loads(content.decode("utf-8")) if content else {}
-                                value = data.get("country")
-                                if data.get("status") == "success" and isinstance(value, str):
-                                    country = value[:100]
-                    if country:
-                        try:
-                            r.setex(geo_key, min(ANALYTICS_TTL, 86400), country)
-                        except Exception:
-                            pass
+                with GEO_CACHE_LOCK:
+                    country = r.get(geo_key) or ""
+                    if not country:
+                        with requests.get(
+                            f"https://ip-api.com/json/{address}?fields=status,country",
+                            timeout=(1, 2),
+                            stream=True,
+                            allow_redirects=False,
+                        ) as response:
+                            if response.status_code == 200:
+                                content = response.raw.read(65537, decode_content=True)
+                                if len(content) <= 65536:
+                                    data = json.loads(content.decode("utf-8")) if content else {}
+                                    value = data.get("country")
+                                    if data.get("status") == "success" and isinstance(value, str):
+                                        country = value[:100]
+                        if country:
+                            try:
+                                r.setex(geo_key, min(ANALYTICS_TTL, 86400), country)
+                            except Exception:
+                                pass
         except Exception:
             pass
 
@@ -273,17 +276,6 @@ def shorten_link(request: CreateLinkRequest, db: db_dependency, http_request: Re
     password = request.password
     protected = password is not None and password != ""
 
-    if not alias and not protected:
-        existing = db.query(Links).filter(
-            Links.original_link == original_link,
-            Links.password_hash == None,
-        ).first()
-        if existing:
-            return {
-                "short_url": public_url(existing.short_code, http_request),
-                "short_code": existing.short_code,
-            }
-
     if alias:
         existing_alias = db.query(Links).filter(
             (Links.alias == alias) | (Links.short_code == alias)
@@ -323,9 +315,9 @@ def redirect_to_original(
     request: Request,
     background_tasks: BackgroundTasks,
 ):
+    check_rate_limit(request, "redirect", "global", 60)
     if not is_valid_short_code(short_code):
         raise HTTPException(status_code=404, detail="URL not found")
-    check_rate_limit(request, "redirect", "global", 60)
     link = resolve_link(db, short_code)
     if not link:
         raise HTTPException(status_code=404, detail="URL not found")
@@ -350,9 +342,9 @@ def unlock_link(
     request: Request,
     background_tasks: BackgroundTasks,
 ):
+    check_rate_limit(request, "unlock", short_code, 5)
     if not is_valid_short_code(short_code):
         raise HTTPException(status_code=404, detail="Link not found or not protected")
-    check_rate_limit(request, "unlock", short_code, 5)
     link = resolve_link(db, short_code)
     if not link or not link.password_hash:
         raise HTTPException(status_code=404, detail="Link not found or not protected")
@@ -369,9 +361,9 @@ def unlock_link(
 
 @router.get("/analytics/{short_code}")
 def get_analytics(short_code: str, db: db_dependency, request: Request):
+    check_rate_limit(request, "analytics", "global", 30)
     if not is_valid_short_code(short_code):
         raise HTTPException(status_code=404, detail="URL not found")
-    check_rate_limit(request, "analytics", "global", 30)
     link = resolve_link(db, short_code)
     if not link:
         raise HTTPException(status_code=404, detail="URL not found")
@@ -393,11 +385,11 @@ def get_analytics(short_code: str, db: db_dependency, request: Request):
         raise HTTPException(status_code=503, detail="Analytics temporarily unavailable")
 
     tracked = sum(devices.values())
-    protected = bool(link.password_hash)
+    if link.password_hash:
+        raise HTTPException(status_code=403, detail="Analytics are not available for password-protected links")
     return {
         "short_code": link.short_code,
-        "original_url": None if protected else link.original_link,
-        "protected": protected,
+        "original_url": link.original_link,
         "clicks": clicks,
         "tracked": tracked,
         "os": os_data,
