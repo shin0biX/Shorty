@@ -1,68 +1,65 @@
-from fastapi import APIRouter,Depends,HTTPException,Request,BackgroundTasks
-from pydantic import BaseModel,HttpUrl
-from database import SessionLocal
-from sqlalchemy.orm import Session
-from typing import Annotated,Optional
-from models import Links
-from fastapi.responses import RedirectResponse
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import threading
+import time
+from collections import defaultdict, deque
+from typing import Annotated, Optional
+
 import redis
 import requests
-import hashlib
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from starlette.responses import RedirectResponse
 from user_agents import parse
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
-# Added socket timeouts so if Redis is offline, it fails instantly instead of hanging
-r = redis.Redis(host="localhost" , port=6379 , db=0, decode_responses=True, socket_connect_timeout=0.2, socket_timeout=0.2)
-
-
-DOMAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-CHAR_MAP = {char: i for i, char in enumerate(DOMAIN)}
-
-def encode_base62(id:int) -> str:
-    temp = id
-    result = []
-    while temp>0:
-        if temp == 0:
-            return DOMAIN[0]
-        digit = temp %62
-        result.append(DOMAIN[digit])
-        temp = temp //62
-    
-    return "".join(reversed(result))  
-
-def decode_base62(to_decode:str) -> int:
-    temp = to_decode
-    num=0
-    for char in temp:
-        num = num*62+ CHAR_MAP[char]
-    return num
-
-def record_analytics(short_code: str, ip: str, user_agent_string: str):
-    try:
-        ua = parse(user_agent_string)
-        os_family = ua.os.family
-        browser_family = ua.browser.family
-        device_family = "Mobile" if ua.is_mobile else "Tablet" if ua.is_tablet else "PC"
-        
-        country = "Unknown"
-        try:
-            if ip and ip != "127.0.0.1" and not ip.startswith("192.168"):
-                res = requests.get(f"http://ip-api.com/json/{ip}", timeout=2)
-                if res.status_code == 200:
-                    data = res.json()
-                    country = data.get("country", "Unknown")
-            else:
-                country = "Localhost"
-        except:
-            pass
-
-        r.hincrby(f"os:{short_code}", os_family, 1)
-        r.hincrby(f"browser:{short_code}", browser_family, 1)
-        r.hincrby(f"device:{short_code}", device_family, 1)
-        r.hincrby(f"country:{short_code}", country, 1)
-    except Exception as e:
-        print(f"Analytics background task error: {e}")
+from database import SessionLocal
+from models import Links
+from shorty_utils import (
+    generate_short_code,
+    hash_password,
+    is_reserved_code,
+    is_valid_short_code,
+    normalize_alias,
+    verify_password,
+)
 
 router = APIRouter()
+
+r = redis.Redis(
+    host=os.environ.get("SHORTY_REDIS_HOST", "localhost"),
+    port=int(os.environ.get("SHORTY_REDIS_PORT", "6379")),
+    db=int(os.environ.get("SHORTY_REDIS_DB", "0")),
+    decode_responses=True,
+    socket_connect_timeout=0.2,
+    socket_timeout=0.5,
+    retry=Retry(NoBackoff(), 0),
+)
+
+PUBLIC_BASE_URL = os.environ.get("SHORTY_PUBLIC_URL", "https://shorty.ujjawalcodes.site").rstrip("/")
+URL_CACHE_TTL = int(os.environ.get("SHORTY_URL_CACHE_TTL", "3600"))
+ANALYTICS_TTL = int(os.environ.get("SHORTY_ANALYTICS_TTL", str(30 * 24 * 3600)))
+MAX_LINKS = int(os.environ.get("SHORTY_MAX_LINKS", "100000"))
+TRUSTED_PROXIES = {
+    value.strip() for value in os.environ.get("SHORTY_TRUSTED_PROXIES", "").split(",") if value.strip()
+}
+
+_RATE_SCRIPT = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return current
+"""
+_memory_rate_lock = threading.Lock()
+_memory_rate: dict[str, deque] = defaultdict(deque)
+
 
 def get_db():
     db = SessionLocal()
@@ -71,188 +68,306 @@ def get_db():
     finally:
         db.close()
 
-db_dependency = Annotated[Session,Depends(get_db)]
+
+db_dependency = Annotated[Session, Depends(get_db)]
+
+
+def client_ip(request: Request) -> str:
+    """Return a validated client address, honoring XFF only behind trusted proxies."""
+    peer = request.client.host if request.client else "unknown"
+    if peer not in TRUSTED_PROXIES:
+        return peer
+    forwarded = request.headers.get("x-forwarded-for", "")
+    for candidate in reversed([part.strip() for part in forwarded.split(",") if part.strip()]):
+        try:
+            address = ipaddress.ip_address(candidate)
+        except ValueError:
+            continue
+        if str(address) in TRUSTED_PROXIES:
+            continue
+        return str(address)
+    return peer
+
+
+def check_rate_limit(request: Request, action: str, subject: str, limit: int, window: int = 60) -> None:
+    key = f"rate:{action}:{subject}:{client_ip(request)}"
+    allowed = True
+    try:
+        count = r.eval(_RATE_SCRIPT, 1, key, window)
+        allowed = int(count) <= limit
+    except Exception:
+        # Bounded process-local fallback keeps basic abuse protection when
+        # Redis is unavailable instead of silently disabling the limiter.
+        now = time.monotonic()
+        with _memory_rate_lock:
+            bucket = _memory_rate[key]
+            while bucket and bucket[0] <= now - window:
+                bucket.popleft()
+            if len(_memory_rate) > 10000:
+                for old_key, old_bucket in list(_memory_rate.items()):
+                    if not old_bucket or old_bucket[-1] <= now - window:
+                        _memory_rate.pop(old_key, None)
+                while len(_memory_rate) > 10000:
+                    for old_key in _memory_rate:
+                        if old_key != key:
+                            _memory_rate.pop(old_key, None)
+                            break
+            allowed = len(bucket) < limit
+            if allowed:
+                bucket.append(now)
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+
+
+def public_url(short_code: str) -> str:
+    return f"{PUBLIC_BASE_URL}/{short_code}"
+
+
+def find_link(db: Session, short_code: str) -> Optional[Links]:
+    if not is_valid_short_code(short_code):
+        return None
+    return db.query(Links).filter(Links.short_code == short_code).first()
+
+
+def cache_code_mapping(link: Links) -> None:
+    try:
+        r.set(f"code:{link.short_code}", link.link_id, ex=URL_CACHE_TTL)
+    except Exception:
+        pass
+
+
+def resolve_link(db: Session, short_code: str) -> Optional[Links]:
+    if not is_valid_short_code(short_code):
+        return None
+    try:
+        cached_id = r.get(f"code:{short_code}")
+    except Exception:
+        cached_id = None
+    if cached_id:
+        try:
+            link = db.get(Links, int(cached_id))
+            if link and link.short_code == short_code:
+                return link
+        except (TypeError, ValueError):
+            pass
+    link = find_link(db, short_code)
+    if link:
+        cache_code_mapping(link)
+    return link
+
+
+def increment_click(link_id: int) -> None:
+    try:
+        pipe = r.pipeline(transaction=True)
+        pipe.incr(f"clicks:{link_id}")
+        pipe.expire(f"clicks:{link_id}", ANALYTICS_TTL)
+        pipe.execute()
+    except Exception:
+        pass
+
+
+def record_analytics(link_id: int, ip: str, user_agent_string: str) -> None:
+    try:
+        ua = parse(user_agent_string or "")
+        os_family = ua.os.family or "Unknown"
+        browser_family = ua.browser.family or "Unknown"
+        device_family = "Mobile" if ua.is_mobile else "Tablet" if ua.is_tablet else "PC"
+
+        country = "Local"
+        try:
+            address = ipaddress.ip_address(ip)
+            if not (
+                address.is_private
+                or address.is_loopback
+                or address.is_link_local
+                or address.is_reserved
+                or address.is_multicast
+            ):
+                with requests.get(
+                    f"https://ip-api.com/json/{address}?fields=status,country",
+                    timeout=(1, 2),
+                    stream=True,
+                ) as response:
+                    if response.status_code == 200:
+                        content = response.raw.read(65537, decode_content=True)
+                        if len(content) <= 65536:
+                            data = json.loads(content.decode("utf-8")) if content else {}
+                            value = data.get("country")
+                            if data.get("status") == "success" and isinstance(value, str):
+                                country = value[:100]
+        except Exception:
+            pass
+
+        keys = [
+            f"os:{link_id}",
+            f"browser:{link_id}",
+            f"device:{link_id}",
+            f"country:{link_id}",
+        ]
+        values = [os_family[:100], browser_family[:100], device_family, country]
+        pipe = r.pipeline(transaction=True)
+        for key, value in zip(keys, values):
+            pipe.hincrby(key, value, 1)
+            pipe.expire(key, ANALYTICS_TTL)
+        pipe.execute()
+    except Exception as exc:
+        print(f"Analytics background task error: {exc}")
+
 
 class CreateLinkRequest(BaseModel):
-    original_link:HttpUrl
-    alias: Optional[str] = None
-    password: Optional[str] = None
-    
-    
+    original_link: str = Field(min_length=1, max_length=2048)
+    alias: Optional[str] = Field(default=None, max_length=64)
+    password: Optional[str] = Field(default=None, max_length=128)
+
+
 @router.post("/shorten-link")
-async def shorten_link(request:CreateLinkRequest, db:db_dependency):
-    
-    original_link = str(request.original_link)
-    
-    if not request.alias and not request.password:
+def shorten_link(request: CreateLinkRequest, db: db_dependency, http_request: Request):
+    check_rate_limit(http_request, "create", "global", 30)
+    if db.query(Links).count() >= MAX_LINKS:
+        raise HTTPException(status_code=429, detail="Shorty storage limit reached")
+
+    original_link = request.original_link.strip()
+    try:
+        from urllib.parse import urlsplit
+        if any(ord(char) < 32 or char.isspace() for char in original_link):
+            raise ValueError
+        parsed = urlsplit(original_link)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Destination must be a valid HTTP(S) URL")
+
+    try:
+        alias = normalize_alias(request.alias)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    password = request.password
+    protected = password is not None and password != ""
+
+    if not alias and not protected:
         existing = db.query(Links).filter(
             Links.original_link == original_link,
-            Links.password_hash == None
+            Links.password_hash == None,
         ).first()
-
         if existing:
-            short_code = existing.alias or encode_base62(existing.link_id)
             return {
-                "short_url": f"https://shorty.ujjawalcodes.site/{short_code}"
+                "short_url": public_url(existing.short_code),
+                "short_code": existing.short_code,
             }
-    
-    if request.alias:
-        existing_alias = db.query(Links).filter(Links.alias == request.alias).first()
+
+    if alias:
+        existing_alias = db.query(Links).filter(
+            (Links.alias == alias) | (Links.short_code == alias)
+        ).first()
         if existing_alias:
-            raise HTTPException(status_code=400, detail="Alias already taken")
-    
-            
-    pwd_hash = hashlib.sha256(request.password.encode()).hexdigest() if request.password else None
+            raise HTTPException(status_code=409, detail="Alias already taken")
+        short_code = alias
+    else:
+        short_code = generate_short_code()
+        while db.query(Links).filter(Links.short_code == short_code).first() or is_reserved_code(short_code):
+            short_code = generate_short_code()
 
     new_link = Links(
-        original_link = original_link,
-        alias = request.alias,
-        password_hash = pwd_hash
+        original_link=original_link,
+        alias=alias,
+        short_code=short_code,
+        password_hash=hash_password(password) if protected else None,
     )
     db.add(new_link)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Alias or short code already taken")
     db.refresh(new_link)
-    
-    short_code = new_link.alias or encode_base62(new_link.link_id)
-    
+    cache_code_mapping(new_link)
     return {
-        "short_url" : f"https://shorty.ujjawalcodes.site/{short_code}"
+        "short_url": public_url(new_link.short_code),
+        "short_code": new_link.short_code,
     }
 
 
 @router.get("/{short_code}")
-async def redirect_to_original(short_code:str , db:db_dependency, request:Request, background_tasks: BackgroundTasks):
-    
-    cached_key = f"url:{short_code}"
-    click_key = f"clicks:{short_code}"
-    rate_key = f"rate:{request.headers.get('x-forwarded-for', request.client.host)}"
-    
-    try:
-        count = r.incr(rate_key)
-        if count ==1:
-            r.expire(rate_key,60)
-        if count>5:
-            raise HTTPException(status_code=429, detail="Too many requests")
-    except Exception:
-        pass
-    
-    try:
-        cached_url = r.get(cached_key)
-    except Exception:
-        cached_url=None
-        
-    if cached_url:
-        if cached_url == "PROTECTED":
-            return RedirectResponse(f"https://shorty.ujjawalcodes.site/unlock/{short_code}")
-        try:
-            r.incr(click_key)
-        except Exception:
-            pass
-        return RedirectResponse(cached_url)
-    
-    link = db.query(Links).filter(Links.alias == short_code).first()
-    
+def redirect_to_original(
+    short_code: str,
+    db: db_dependency,
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+    check_rate_limit(request, "redirect", "global", 60)
+    link = resolve_link(db, short_code)
     if not link:
-        try:
-            link_id = decode_base62(short_code)
-        except:
-            raise HTTPException(400, "Invalid short code")
-        
-        link = db.get(Links, link_id)
-    
-    
-    if not link:
-        raise HTTPException(404,"URL not found")
-        
+        raise HTTPException(status_code=404, detail="URL not found")
+
     if link.password_hash:
-        try:
-            r.set(cached_key, "PROTECTED", ex=3600)
-        except:
-            pass
-        return RedirectResponse(f"https://shorty.ujjawalcodes.site/unlock/{short_code}")
-        
-    try:
-        r.set(cached_key,link.original_link,ex=3600)
-    except:
-        pass
-    
-    try:
-        r.incr(click_key)
-    except Exception:
-        pass
+        return RedirectResponse(public_url(f"unlock/{link.short_code}"), status_code=302)
 
-    ip = request.headers.get('x-forwarded-for', request.client.host)
-    user_agent = request.headers.get('user-agent', '')
-    background_tasks.add_task(record_analytics, short_code, ip, user_agent)
+    increment_click(link.link_id)
+    background_tasks.add_task(record_analytics, link.link_id, client_ip(request), request.headers.get("user-agent", ""))
+    return RedirectResponse(link.original_link, status_code=302)
 
-    return RedirectResponse(link.original_link,status_code=302)
 
 class UnlockRequest(BaseModel):
-    password: str
+    password: str = Field(min_length=1, max_length=128)
+
 
 @router.post("/unlock/{short_code}")
-async def unlock_link(short_code: str, req: UnlockRequest, db: db_dependency, request: Request, background_tasks: BackgroundTasks):
-    link = db.query(Links).filter(Links.alias == short_code).first()
-    if not link:
-        try:
-            link_id = decode_base62(short_code)
-            link = db.get(Links, link_id)
-        except:
-            pass
-            
+def unlock_link(
+    short_code: str,
+    req: UnlockRequest,
+    db: db_dependency,
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+    check_rate_limit(request, "unlock", short_code, 5)
+    link = resolve_link(db, short_code)
     if not link or not link.password_hash:
-        raise HTTPException(404, "URL not found or not protected")
-        
-    if hashlib.sha256(req.password.encode()).hexdigest() != link.password_hash:
-        raise HTTPException(401, "Incorrect password")
-        
-    # Track analytics on successful unlock
-    click_key = f"clicks:{short_code}"
-    try:
-        r.incr(click_key)
-    except:
-        pass
-        
-    ip = request.headers.get('x-forwarded-for', request.client.host)
-    user_agent = request.headers.get('user-agent', '')
-    background_tasks.add_task(record_analytics, short_code, ip, user_agent)
+        raise HTTPException(status_code=404, detail="Link not found or not protected")
+    if not verify_password(req.password, link.password_hash):
+        raise HTTPException(status_code=401, detail="Incorrect password")
+    if not link.password_hash.startswith("scrypt$"):
+        link.password_hash = hash_password(req.password)
+        db.commit()
 
+    increment_click(link.link_id)
+    background_tasks.add_task(record_analytics, link.link_id, client_ip(request), request.headers.get("user-agent", ""))
     return {"original_url": link.original_link}
 
+
 @router.get("/analytics/{short_code}")
-async def get_analytics(short_code: str, db: db_dependency):
-
-    click_key = f"clicks:{short_code}"
-
-    link = db.query(Links).filter(Links.alias == short_code).first()
-
+def get_analytics(short_code: str, db: db_dependency, request: Request):
+    check_rate_limit(request, "analytics", "global", 30)
+    link = resolve_link(db, short_code)
     if not link:
-        try:
-            link_id = decode_base62(short_code)
-            link = db.get(Links, link_id)
-        except ValueError:
-            raise HTTPException(400, "Invalid short code")
-
-    if not link:
-        raise HTTPException(404, "URL not found")
+        raise HTTPException(status_code=404, detail="URL not found")
 
     try:
-        clicks = r.get(click_key)
-        os_data = r.hgetall(f"os:{short_code}")
-        browser_data = r.hgetall(f"browser:{short_code}")
-        device_data = r.hgetall(f"device:{short_code}")
-        country_data = r.hgetall(f"country:{short_code}")
+        raw_clicks = r.get(f"clicks:{link.link_id}")
+        pipe = r.pipeline(transaction=False)
+        pipe.hgetall(f"os:{link.link_id}")
+        pipe.hgetall(f"browser:{link.link_id}")
+        pipe.hgetall(f"device:{link.link_id}")
+        pipe.hgetall(f"country:{link.link_id}")
+        os_raw, browser_raw, device_raw, country_raw = pipe.execute()
+        clicks = int(raw_clicks) if raw_clicks else 0
+        devices = {key: int(value) for key, value in device_raw.items()}
+        os_data = {key: int(value) for key, value in os_raw.items()}
+        browser_data = {key: int(value) for key, value in browser_raw.items()}
+        country_data = {key: int(value) for key, value in country_raw.items()}
     except Exception:
-        clicks = 0
-        os_data = browser_data = device_data = country_data = {}
+        raise HTTPException(status_code=503, detail="Analytics temporarily unavailable")
 
+    tracked = sum(devices.values())
+    protected = bool(link.password_hash)
     return {
-        "short_code": short_code,
-        "original_url": link.original_link,
-        "clicks": int(clicks) if clicks else 0,
-        "os": {k: int(v) for k, v in os_data.items()},
-        "browsers": {k: int(v) for k, v in browser_data.items()},
-        "devices": {k: int(v) for k, v in device_data.items()},
-        "countries": {k: int(v) for k, v in country_data.items()}
+        "short_code": link.short_code,
+        "original_url": None if protected else link.original_link,
+        "protected": protected,
+        "clicks": clicks,
+        "tracked": tracked,
+        "os": os_data,
+        "browsers": browser_data,
+        "devices": devices,
+        "countries": country_data,
     }
-    
